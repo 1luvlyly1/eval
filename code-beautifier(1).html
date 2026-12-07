@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Beautifier (offline)</title>
+<style>
+:root{--bg:#f5f6f8;--panel:#fff;--fg:#1d2330;--muted:#6b7385;--border:#dde1e8;--accent:#2f6fde;--accent-fg:#fff;--err:#c62828;--ok:#2e7d32;--gutter:#f0f2f5}
+@media (prefers-color-scheme:dark){:root{--bg:#15171c;--panel:#1d2027;--fg:#e3e6ec;--muted:#8a92a3;--border:#2e333d;--accent:#5b8ff0;--accent-fg:#fff;--err:#ff6b6b;--ok:#5cc97a;--gutter:#191c22}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px 14px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--panel);flex-wrap:wrap}
+h1{font-size:15px;margin:0;font-weight:650}
+.badge{font-size:12px;color:var(--muted)}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.spacer{margin-left:auto}
+select,button{font:inherit;font-size:13px;padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--fg);cursor:pointer}
+button:hover:not(:disabled),select:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+label.chk{font-size:13px;color:var(--muted);display:flex;gap:5px;align-items:center;cursor:pointer;user-select:none}
+main{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px 16px 4px;min-height:0}
+.pane{display:flex;flex-direction:column;min-height:0;background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.pane-head{display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 12px;border-bottom:1px solid var(--border);font-size:12px;color:var(--muted);gap:8px;min-height:40px}
+.pane-head b{color:var(--fg);font-weight:600;font-size:13px}
+.pane-head button{padding:3px 9px;font-size:12px}
+.editor{flex:1;display:flex;min-height:0;position:relative}
+.gutter{padding:8px 8px 40px 8px;text-align:right;color:var(--muted);background:var(--gutter);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;user-select:none;white-space:pre;min-width:46px;opacity:.8}
+textarea{flex:1;border:0;outline:0;resize:none;padding:8px 10px;background:transparent;color:var(--fg);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;overflow:auto;tab-size:4}
+textarea::placeholder{color:var(--muted)}
+.status{padding:6px 16px 10px;font-size:13px;min-height:30px;color:var(--muted)}
+.status.err{color:var(--err)}.status.ok{color:var(--ok)}
+.status a{color:inherit;text-decoration:underline;cursor:pointer;font-weight:600}
+.drop{position:absolute;inset:6px;border:2px dashed var(--accent);border-radius:8px;background:rgba(47,111,222,.08);display:none;align-items:center;justify-content:center;font-weight:600;color:var(--accent);pointer-events:none}
+.editor.dragging .drop{display:flex}
+kbd{font:11px ui-monospace,monospace;border:1px solid rgba(255,255,255,.5);border-radius:4px;padding:0 4px;margin-left:4px}
+@media (max-width:820px){main{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Code Beautifier</h1>
+  <span class="badge">Chạy offline 100%, không gửi dữ liệu ra ngoài</span>
+  <div class="toolbar spacer">
+    <select id="lang" title="Ngôn ngữ">
+      <option value="auto">Tự nhận ngôn ngữ</option>
+      <option value="json">JSON</option>
+      <option value="xml">XML</option>
+      <option value="html">HTML</option>
+      <option value="js">JavaScript</option>
+      <option value="css">CSS / SCSS</option>
+      <option value="md">Markdown</option>
+    </select>
+    <select id="indent" title="Thụt lề">
+      <option value="2">2 dấu cách</option>
+      <option value="4">4 dấu cách</option>
+      <option value="tab">Tab</option>
+    </select>
+    <label class="chk"><input type="checkbox" id="autoPaste"> Tự format khi dán</label>
+    <button id="btnMin" title="Nén thành 1 dòng (JSON, XML, CSS)">Minify</button>
+    <button class="primary" id="btnFmt">Beautify <kbd>Cmd+Enter</kbd></button>
+  </div>
+</header>
+<main>
+  <section class="pane">
+    <div class="pane-head"><span><b>Đầu vào</b> <span id="inInfo"></span></span>
+      <span class="toolbar"><button id="btnOpen">Mở file...</button><button id="btnClear">Xoá</button></span></div>
+    <div class="editor" id="inEd"><div class="gutter" id="inGut">1</div><textarea id="input" spellcheck="false" autocomplete="off" placeholder="Dán code vào đây, hoặc kéo-thả file vào...&#10;&#10;Hỗ trợ: JSON, XML, HTML, JavaScript, CSS, Markdown"></textarea><div class="drop">Thả file vào đây</div></div>
+  </section>
+  <section class="pane">
+    <div class="pane-head"><span><b>Kết quả</b> <span id="outInfo"></span></span>
+      <span class="toolbar"><button id="btnCopy">Copy</button><button id="btnUse" title="Đưa kết quả sang ô đầu vào">Dùng làm đầu vào</button><button id="btnSave">Tải về</button></span></div>
+    <div class="editor"><div class="gutter" id="outGut">1</div><textarea id="output" spellcheck="false" autocomplete="off"></textarea></div>
+  </section>
+</main>
+<div class="status" id="status">Dán code vào ô bên trái rồi bấm Beautify (Cmd + Enter).</div>
+<input type="file" id="file" hidden>
+
+<script>
+"use strict";
+/* ===================== FORMATTERS (không phụ thuộc thư viện ngoài) ===================== */
+const Fmt = (() => {
+
+class FmtError extends Error { constructor(msg, line, col) { super(msg); this.line = line; this.col = col; } }
+
+function lineColAt(s, pos) {
+  let line = 1, last = -1;
+  for (let i = 0; i < pos && i < s.length; i++) if (s.charCodeAt(i) === 10) { line++; last = i; }
+  return { line, col: pos - last };
+}
+function errAt(s, pos, msg) { const r = lineColAt(s, pos); return new FmtError(msg, r.line, r.col); }
+const stripBom = s => s.replace(/^\uFEFF/, '');
+
+function makePrinter(ind) {
+  const lines = []; let cur = '', level = 0, pend = false, blank = false;
+  return {
+    get level() { return level; },
+    get pending() { return pend; },
+    indent() { level++; },
+    dedent() { level = Math.max(0, level - 1); },
+    nl() { pend = true; },
+    cancelNl() { pend = false; blank = false; },
+    blankLine() { blank = true; },
+    write(text, space) {
+      if (pend) {
+        if (cur.trim()) lines.push(cur.replace(/[ \t]+$/, ''));
+        if (blank && lines.length && lines[lines.length - 1] !== '') lines.push('');
+        cur = ind.repeat(level); pend = false; blank = false;
+      } else if (space && cur.trim() && !/[ \t]$/.test(cur)) cur += ' ';
+      cur += text;
+    },
+    done() { if (cur.trim()) lines.push(cur.replace(/[ \t]+$/, '')); return lines.join('\n'); }
+  };
+}
+
+/* Thụt lề lại khối nhiều dòng (comment): dòng đầu giữ nguyên, các dòng sau bỏ thụt lề chung rồi thêm prefix */
+function reindentBlock(v, prefix, star) {
+  const lines = v.split('\n');
+  if (lines.length === 1) return v;
+  const rest = lines.slice(1);
+  const ind = rest.filter(l => l.trim()).map(l => l.match(/^[ \t]*/)[0].length);
+  const min = ind.length ? Math.min(...ind) : 0;
+  return [lines[0].trimStart(), ...rest.map(l => {
+    if (!l.trim()) return '';
+    const t = l.slice(min).replace(/\s+$/, '');
+    return star && /^\s*\*/.test(t) ? prefix + ' ' + t.trimStart() : prefix + t;
+  })].join('\n');
+}
+
+/* Bỏ dòng trống đầu/cuối và thụt lề chung của một đoạn text nhiều dòng */
+function dedentLines(text) {
+  const startsInline = !/^[ \t]*\n/.test(text);
+  const lines = text.replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, ''));
+  let first = 0; while (first < lines.length && !lines[first].trim()) first++;
+  let last = lines.length - 1; while (last >= first && !lines[last].trim()) last--;
+  const ls = lines.slice(first, last + 1);
+  if (!ls.length) return [];
+  const skipFirst = startsInline && first === 0;
+  const ind = ls.filter((l, i) => l.trim() && !(skipFirst && i === 0)).map(l => l.match(/^[ \t]*/)[0].length);
+  const min = ind.length ? Math.min(...ind) : 0;
+  return ls.map((l, i) => (skipFirst && i === 0) ? l.trim() : l.slice(min));
+}
+
+function parseAttrs(str) {
+  const out = []; const re = /([^\s"'=<>\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g; let m;
+  while ((m = re.exec(str))) {
+    if (m[2] !== undefined) out.push(m[1] + '="' + m[2] + '"');
+    else if (m[3] !== undefined) out.push(m[1] + "='" + m[3] + "'");
+    else if (m[4] !== undefined) out.push(m[1] + '=' + m[4]);
+    else out.push(m[1]);
+  }
+  return out;
+}
+
+/* ---------------------------------- JSON ---------------------------------- */
+function jsonTokens(s) {
+  const t = []; let i = 0, nl = 0; const n = s.length;
+  while (i < n) {
+    const c = s[i];
+    if (c === '\n') { nl++; i++; continue; }
+    if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
+    const st = i; let k, v;
+    if (c === '"') {
+      i++; while (i < n && s[i] !== '"') { if (s[i] === '\\') i++; i++; }
+      if (i >= n) throw errAt(s, st, 'Chuỗi chưa đóng dấu "');
+      i++; k = 's';
+    } else if ('{}[],:'.includes(c)) { i++; k = 'p'; }
+    else if (c === '/' && s[i + 1] === '/') { while (i < n && s[i] !== '\n') i++; k = 'c'; }
+    else if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; k = 'c'; }
+    else { while (i < n && !/[\s{}\[\],:"\/]/.test(s[i])) i++; if (i === st) i++; k = 'l'; }
+    v = s.slice(st, i); if (k === 'c') v = v.replace(/\s+$/, '');
+    t.push({ k, v, nl, pos: st }); nl = 0;
+  }
+  return t;
+}
+function jsonValidate(s) {
+  // Thay comment bằng khoảng trắng (giữ nguyên vị trí) để JSON.parse kiểm tra cú pháp
+  const blanked = s.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, m => m[0] === '"' ? m : m.replace(/[^\n]/g, ' '));
+  try { JSON.parse(blanked); }
+  catch (e) {
+    let m = /position (\d+)/.exec(e.message), line, col;
+    if (m) ({ line, col } = lineColAt(s, +m[1]));
+    else if ((m = /line (\d+) column (\d+)/.exec(e.message))) { line = +m[1]; col = +m[2]; }
+    const msg = e.message.replace(/^JSON\.parse: /, '').replace(/\s*\(line \d+ column \d+\)/, '').replace(/ in JSON at position \d+/, '');
+    throw new FmtError('JSON không hợp lệ: ' + msg, line, col);
+  }
+}
+function formatJSON(s, ind) {
+  s = stripBom(s); if (!s.trim()) return '';
+  jsonValidate(s);
+  const t = jsonTokens(s), P = makePrinter(ind);
+  for (let i = 0; i < t.length; i++) {
+    const k = t[i], v = k.v;
+    if (k.k === 'c') {
+      if (k.nl > 0) P.nl(); else if (P.pending && i > 0) P.cancelNl();
+      P.write(v.startsWith('/*') ? reindentBlock(v, ind.repeat(P.level), true) : v, true);
+      if (v.startsWith('//') || k.nl > 0 || (t[i + 1] && t[i + 1].nl > 0)) P.nl();
+      continue;
+    }
+    if (v === '{' || v === '[') {
+      const close = v === '{' ? '}' : ']';
+      const sp = !!t[i - 1] && t[i - 1].v === ':';
+      if (t[i + 1] && t[i + 1].v === close) { P.write(v + close, sp); i++; continue; }
+      P.write(v, sp); P.indent(); P.nl(); continue;
+    }
+    if (v === '}' || v === ']') { P.dedent(); P.nl(); P.write(v, false); continue; }
+    if (v === ',') { P.write(',', false); P.nl(); continue; }
+    if (v === ':') { P.write(':', false); continue; }
+    P.write(v, t[i - 1] && t[i - 1].v === ':');
+  }
+  return P.done();
+}
+function minifyJSON(s) {
+  s = stripBom(s); if (!s.trim()) return '';
+  jsonValidate(s);
+  return jsonTokens(s).filter(k => k.k !== 'c').map(k => k.v).join('');
+}
+
+/* ----------------------------------- XML ----------------------------------- */
+function xmlTokens(s) {
+  const t = []; let i = 0; const n = s.length;
+  while (i < n) {
+    const st = i;
+    if (s[i] === '<') {
+      if (s.startsWith('<!' + '--', i)) { const e = s.indexOf('-->', i + 4); if (e < 0) throw errAt(s, st, 'Comment chưa đóng (thiếu -->)'); i = e + 3; t.push({ k: 'comment', v: s.slice(st, i), pos: st }); }
+      else if (s.startsWith('<![CDATA[', i)) { const e = s.indexOf(']]>', i); if (e < 0) throw errAt(s, st, 'CDATA chưa đóng (thiếu ]]>)'); i = e + 3; t.push({ k: 'cdata', v: s.slice(st, i), pos: st }); }
+      else if (s.startsWith('<?', i)) { const e = s.indexOf('?>', i); if (e < 0) throw errAt(s, st, 'Thiếu ?> để đóng'); i = e + 2; t.push({ k: 'pi', v: s.slice(st, i), pos: st }); }
+      else if (s.startsWith('<!', i)) {
+        let depth = 0; i += 2;
+        while (i < n) {
+          const c = s[i];
+          if (c === '"' || c === "'") { const e = s.indexOf(c, i + 1); i = e < 0 ? n : e + 1; continue; }
+          if (c === '[') depth++; else if (c === ']') depth--; else if (c === '>' && depth <= 0) break;
+          i++;
+        }
+        if (i >= n) throw errAt(s, st, 'DOCTYPE chưa đóng');
+        i++; t.push({ k: 'doctype', v: s.slice(st, i), pos: st });
+      }
+      else if (s[i + 1] === '/') {
+        const e = s.indexOf('>', i); if (e < 0) throw errAt(s, st, 'Thẻ đóng thiếu dấu >');
+        t.push({ k: 'close', name: s.slice(i + 2, e).trim(), pos: st }); i = e + 1;
+      } else {
+        let j = i + 1; while (j < n && !/[\s\/>]/.test(s[j])) j++;
+        const name = s.slice(i + 1, j);
+        if (!name || /[<"'=!?]/.test(name)) throw errAt(s, st, 'Tên thẻ không hợp lệ sau dấu <');
+        let k = j, q = null;
+        while (k < n) { const c = s[k]; if (q) { if (c === q) q = null; } else if (c === '"' || c === "'") q = c; else if (c === '>') break; else if (c === '<') throw errAt(s, st, 'Thẻ <' + name + ' thiếu dấu >'); k++; }
+        if (k >= n) throw errAt(s, st, 'Thẻ <' + name + ' thiếu dấu >');
+        let inner = s.slice(j, k), self = false;
+        if (/\/\s*$/.test(inner)) { self = true; inner = inner.replace(/\/\s*$/, ''); }
+        t.push({ k: 'open', name, attrs: parseAttrs(inner), self, pos: st }); i = k + 1;
+      }
+    } else {
+      let e = s.indexOf('<', i); if (e < 0) e = n;
+      t.push({ k: 'text', v: s.slice(i, e), pos: st }); i = e;
+    }
+  }
+  return t;
+}
+function xmlTree(s) {
+  const root = { k: 'root', children: [] }, st = [root];
+  for (const t of xmlTokens(s)) {
+    const top = st[st.length - 1];
+    if (t.k === 'open') {
+      const el = { k: 'el', name: t.name, attrs: t.attrs, self: t.self, children: [], pos: t.pos };
+      top.children.push(el); if (!t.self) st.push(el);
+    } else if (t.k === 'close') {
+      if (top === root) throw errAt(s, t.pos, `Thẻ đóng </${t.name}> không có thẻ mở tương ứng`);
+      if (top.name !== t.name) throw errAt(s, t.pos, `Thẻ đóng </${t.name}> không khớp với <${top.name}> (mở ở dòng ${lineColAt(s, top.pos).line})`);
+      st.pop();
+    } else top.children.push(t);
+  }
+  if (st.length > 1) { const el = st[st.length - 1]; throw errAt(s, el.pos, `Thẻ <${el.name}> chưa được đóng`); }
+  return root;
+}
+const xOpen = (el, self) => '<' + el.name + (el.attrs.length ? ' ' + el.attrs.join(' ') : '') + (self ? '/>' : '>');
+function formatXML(s, ind) {
+  s = stripBom(s); if (!s.trim()) return '';
+  const root = xmlTree(s), out = [], pad = l => ind.repeat(l);
+  const node = (n, l) => {
+    if (n.k === 'el') {
+      if (n.self) { out.push(pad(l) + xOpen(n, true)); return; }
+      const kids = n.children.filter(c => !(c.k === 'text' && !c.v.trim()));
+      if (!kids.length) { out.push(pad(l) + xOpen(n) + '</' + n.name + '>'); return; }
+      if (kids.length === 1 && (kids[0].k === 'text' || kids[0].k === 'cdata') && !kids[0].v.trim().includes('\n')) {
+        out.push(pad(l) + xOpen(n) + (kids[0].k === 'text' ? kids[0].v.trim() : kids[0].v) + '</' + n.name + '>'); return;
+      }
+      out.push(pad(l) + xOpen(n));
+      kids.forEach(c => node(c, l + 1));
+      out.push(pad(l) + '</' + n.name + '>');
+    } else if (n.k === 'text') {
+      dedentLines(n.v).forEach(line => out.push(line ? pad(l) + line : ''));
+    } else if (n.k === 'comment') {
+      out.push(pad(l) + reindentBlock(n.v, pad(l), false));
+    } else out.push(pad(l) + n.v); // cdata, pi, doctype: giữ nguyên
+  };
+  root.children.forEach(c => { if (!(c.k === 'text' && !c.v.trim())) node(c, 0); });
+  return out.join('\n');
+}
+function minifyXML(s) {
+  s = stripBom(s); if (!s.trim()) return '';
+  const m = n => {
+    if (n.k === 'el') return n.self ? xOpen(n, true) : xOpen(n) + n.children.map(m).join('') + '</' + n.name + '>';
+    if (n.k === 'text') return n.v.trim() ? n.v.trim().replace(/\s*\n\s*/g, ' ') : '';
+    if (n.k === 'comment') return '';
+    return n.v;
+  };
+  return xmlTree(s).children.map(m).join('');
+}
+
+/* ----------------------------------- HTML ----------------------------------- */
+const VOID = new Set('area base br col embed hr img input link meta param source track wbr keygen command'.split(' '));
+const RAW = new Set(['script', 'style', 'textarea', 'pre', 'title']);
+const INLINE = new Set('a abbr acronym b bdi bdo big br button cite code data del dfn em font i img input ins kbd label mark meter output progress q rp rt ruby s samp small span strike strong sub sup time tt u var wbr'.split(' '));
+const CLOSES_P = new Set('address article aside blockquote details div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr main menu nav ol p pre section table ul'.split(' '));
+function implied(top, n) {
+  const t = top.lname;
+  if (t === 'p') return CLOSES_P.has(n);
+  if (t === 'li') return n === 'li';
+  if (t === 'dt' || t === 'dd') return n === 'dt' || n === 'dd';
+  if (t === 'td' || t === 'th') return /^(td|th|tr|tbody|thead|tfoot)$/.test(n);
+  if (t === 'tr') return /^(tr|tbody|thead|tfoot)$/.test(n);
+  if (t === 'thead' || t === 'tbody') return n === 'tbody' || n === 'tfoot';
+  if (t === 'option') return n === 'option' || n === 'optgroup';
+  if (t === 'optgroup') return n === 'optgroup';
+  if (t === 'head') return n === 'body';
+  return false;
+}
+function htmlTokens(s) {
+  const t = []; let i = 0; const n = s.length;
+  while (i < n) {
+    const st = i;
+    if (s[i] === '<') {
+      if (s.startsWith('<!' + '--', i)) { const e = s.indexOf('-->', i + 4); i = e < 0 ? n : e + 3; t.push({ k: 'raw', v: s.slice(st, i) }); continue; }
+      if (s[i + 1] === '!' || s[i + 1] === '?') { const e = s.indexOf('>', i); i = e < 0 ? n : e + 1; t.push({ k: 'raw', v: s.slice(st, i) }); continue; }
+      if (s[i + 1] === '/' && /[A-Za-z]/.test(s[i + 2] || '')) {
+        const e = s.indexOf('>', i), end = e < 0 ? n : e;
+        const name = s.slice(i + 2, end).trim().split(/\s/)[0];
+        i = Math.min(end + 1, n); t.push({ k: 'close', name, lname: name.toLowerCase(), v: s.slice(st, i) }); continue;
+      }
+      if (/[A-Za-z]/.test(s[i + 1] || '')) {
+        let j = i + 1; while (j < n && !/[\s\/>]/.test(s[j])) j++;
+        const name = s.slice(i + 1, j), lname = name.toLowerCase();
+        let k = j, q = null;
+        while (k < n) { const c = s[k]; if (q) { if (c === q) q = null; } else if (c === '"' || c === "'") q = c; else if (c === '>') break; k++; }
+        let inner = s.slice(j, k), self = false;
+        if (/\/\s*$/.test(inner)) { self = true; inner = inner.replace(/\/\s*$/, ''); }
+        i = Math.min(k + 1, n);
+        const tok = { k: 'open', name, lname, attrs: parseAttrs(inner), self };
+        if (RAW.has(lname) && !self) {
+          const re = new RegExp('</' + lname + '\\s*>', 'ig'); re.lastIndex = i;
+          const m = re.exec(s);
+          tok.raw = s.slice(i, m ? m.index : n); tok.rawClosed = !!m;
+          i = m ? m.index + m[0].length : n;
+        }
+        t.push(tok); continue;
+      }
+    }
+    let e = i + 1;
+    while (e < n && !(s[e] === '<' && /[A-Za-z\/!?]/.test(s[e + 1] || ''))) e++;
+    t.push({ k: 'text', v: s.slice(i, e) }); i = e;
+  }
+  return t;
+}
+function htmlTree(s) {
+  const root = { k: 'root', children: [] }, st = [root];
+  for (const t of htmlTokens(s)) {
+    let top = st[st.length - 1];
+    if (t.k === 'open') {
+      while (top !== root && implied(top, t.lname)) { st.pop(); top = st[st.length - 1]; }
+      const el = { k: 'el', name: t.name, lname: t.lname, attrs: t.attrs, self: t.self, children: [], closed: false, raw: t.raw, rawClosed: t.rawClosed };
+      top.children.push(el);
+      if (!t.self && !VOID.has(t.lname) && t.raw === undefined) st.push(el);
+    } else if (t.k === 'close') {
+      let idx = -1;
+      for (let j = st.length - 1; j > 0; j--) if (st[j].lname === t.lname) { idx = j; break; }
+      if (idx < 0) { if (!VOID.has(t.lname)) top.children.push({ k: 'raw', v: t.v }); continue; }
+      st[idx].closed = true; st.length = idx;
+    } else top.children.push(t);
+  }
+  return root;
+}
+function wrapWords(text, maxw) {
+  maxw = Math.max(maxw, 40);
+  const words = []; let cur = '', inTag = false, q = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inTag) { if (q) { if (ch === q) q = null; } else if (ch === '"' || ch === "'") q = ch; else if (ch === '>') inTag = false; cur += ch; continue; }
+    if (ch === '<' && /[A-Za-z\/!]/.test(text[i + 1] || '')) { inTag = true; cur += ch; continue; }
+    if (ch === ' ') { if (cur) words.push(cur); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur) words.push(cur);
+  const lines = []; let line = '';
+  for (const w of words) { if (!line) line = w; else if (line.length + 1 + w.length <= maxw) line += ' ' + w; else { lines.push(line); line = w; } }
+  if (line) lines.push(line);
+  return lines;
+}
+function formatHTML(s, ind, width) {
+  s = stripBom(s); if (!s.trim()) return '';
+  width = width || 120;
+  const root = htmlTree(s), out = [], pad = l => ind.repeat(l);
+  const openTag = el => '<' + el.name + (el.attrs.length ? ' ' + el.attrs.join(' ') : '') + (el.self ? ' />' : '>');
+  const closeTag = el => '</' + el.name + '>';
+  const isInline = n => n.k === 'text' || (n.k === 'el' && INLINE.has(n.lname) && n.raw === undefined && n.children.every(isInline));
+  const inl = n => n.k === 'text' ? n.v.replace(/\s+/g, ' ') : openTag(n) + n.children.map(inl).join('') + (n.closed ? closeTag(n) : '');
+  const pushOpen = (el, l) => {
+    const one = pad(l) + openTag(el);
+    if (one.length > width && el.attrs.length > 1) {
+      out.push(pad(l) + '<' + el.name); el.attrs.forEach(a => out.push(pad(l + 1) + a)); out.push(pad(l) + (el.self ? '/>' : '>'));
+    } else out.push(one);
+  };
+  const pushText = (text, l) => { if (text) wrapWords(text, width - pad(l).length).forEach(x => out.push(pad(l) + x)); };
+  const children = (kids, l) => {
+    let run = [];
+    const flush = () => {
+      const text = run.map(inl).join('').replace(/\s+/g, ' ').trim();
+      const els = run.filter(c => c.k === 'el');
+      if (els.length === 1 && !run.some(c => c.k === 'text' && c.v.trim()) && pad(l).length + text.length > width) block(els[0], l);
+      else pushText(text, l);
+      run = [];
+    };
+    for (const c of kids) { if (isInline(c)) run.push(c); else { flush(); block(c, l); } }
+    flush();
+  };
+  const block = (n, l) => {
+    if (n.k === 'raw') { out.push(pad(l) + reindentBlock(n.v.trim(), pad(l), false)); return; }
+    if (n.k !== 'el') return;
+    if (n.raw !== undefined) {
+      const close = n.rawClosed ? closeTag(n) : '';
+      if (n.lname === 'script' || n.lname === 'style') {
+        if (!n.raw.trim()) { out.push(pad(l) + openTag(n) + close); return; }
+        let f = null;
+        try {
+          if (n.lname === 'style') f = formatCSS(n.raw, ind);
+          else {
+            const type = (n.attrs.find(a => /^type\s*=/i.test(a)) || '').toLowerCase();
+            if (!type || /javascript|module|babel|jsx/.test(type)) f = formatJS(n.raw, ind);
+            else if (/json/.test(type)) f = formatJSON(n.raw, ind);
+          }
+        } catch (e) { f = null; }
+        if (f === null) f = dedentLines(n.raw).join('\n');
+        out.push(pad(l) + openTag(n));
+        f.split('\n').forEach(x => out.push(x ? pad(l + 1) + x : ''));
+        if (close) out.push(pad(l) + close);
+        return;
+      }
+      out.push(pad(l) + openTag(n) + n.raw + close); // pre, textarea, title: giữ nguyên nội dung
+      return;
+    }
+    if (n.self || VOID.has(n.lname)) { pushOpen(n, l); return; }
+    const close = n.closed ? closeTag(n) : '';
+    if (n.children.every(isInline)) {
+      const content = n.children.map(inl).join('').replace(/\s+/g, ' ').trim();
+      const one = pad(l) + openTag(n) + content + close;
+      if (one.length <= width) { out.push(one); return; }
+      pushOpen(n, l); pushText(content, l + 1); if (close) out.push(pad(l) + close); return;
+    }
+    pushOpen(n, l); children(n.children, l + 1); if (close) out.push(pad(l) + close);
+  };
+  children(root.children, 0);
+  return out.join('\n');
+}
+
+/* ----------------------------------- CSS ----------------------------------- */
+const collapseWS = x => x.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\s+/g, (m, str) => str ? str : ' ');
+function outsideStrings(x, fn) { return x.split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/).map((p, i) => i % 2 ? p : fn(p)).join(''); }
+function normDecl(d) {
+  if (d[0] === '@') return d;
+  const k = d.indexOf(':'); if (k < 0) return d;
+  let val = d.slice(k + 1).trim();
+  if (!d.startsWith('--')) val = outsideStrings(val, p => {
+    p = p.replace(/\s*!\s*important/gi, ' !important');
+    return /url\(/i.test(p) ? p : p.replace(/,\s*/g, ', ');
+  });
+  return d.slice(0, k).trim() + ': ' + val;
+}
+function normSelector(sel) {
+  if (sel[0] === '@') return sel.replace(/\(\s*([\w-]+)\s*:\s*/g, '($1: ');
+  let depth = 0, out = '';
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i];
+    if (c === '(' || c === '[') depth++; else if (c === ')' || c === ']') depth--;
+    if (depth === 0 && (c === '>' || c === ',' || ((c === '+' || c === '~') && sel[i + 1] !== '='))) {
+      out = out.replace(/\s+$/, '') + (c === ',' ? ', ' : ' ' + c + ' ');
+      while (sel[i + 1] === ' ') i++;
+      continue;
+    }
+    out += c;
+  }
+  return out.trim();
+}
+function formatCSS(s, ind) {
+  s = stripBom(s); if (!s.trim()) return '';
+  const out = []; let level = 0, buf = '', i = 0, paren = 0; const n = s.length;
+  const pad = () => ind.repeat(level);
+  const pushDecl = () => { const d = collapseWS(buf).trim(); buf = ''; if (d) out.push(pad() + normDecl(d) + ';'); };
+  while (i < n) {
+    const c = s[i];
+    if (c === '"' || c === "'") { let j = i + 1; while (j < n && s[j] !== c) { if (s[j] === '\\') j++; j++; } buf += s.slice(i, j + 1); i = j + 1; continue; }
+    if (c === '/' && s[i + 1] === '*') {
+      const e = s.indexOf('*/', i + 2), end = e < 0 ? n : e + 2, com = s.slice(i, end);
+      if (buf.trim()) buf += com; else { buf = ''; out.push(pad() + reindentBlock(com, pad(), true)); }
+      i = end; continue;
+    }
+    if (c === '/' && s[i + 1] === '/' && paren === 0 && !buf.trim()) { let e = s.indexOf('\n', i); if (e < 0) e = n; out.push(pad() + s.slice(i, e).trim()); i = e; continue; }
+    if (c === '#' && s[i + 1] === '{') { const e = s.indexOf('}', i); const end = e < 0 ? n : e + 1; buf += s.slice(i, end); i = end; continue; }
+    if (c === '(') paren++;
+    else if (c === ')') paren = Math.max(0, paren - 1);
+    else if (paren === 0 && c === '{') {
+      let sel = collapseWS(buf).trim(); buf = '';
+      sel = normSelector(sel);
+      out.push(pad() + (sel ? sel + ' {' : '{')); level++; i++; continue;
+    } else if (paren === 0 && c === '}') {
+      pushDecl(); level = Math.max(0, level - 1);
+      if (out.length && out[out.length - 1].endsWith('{')) out[out.length - 1] += '}'; else out.push(pad() + '}');
+      if (level === 0) out.push('');
+      i++; continue;
+    } else if (paren === 0 && c === ';') { pushDecl(); i++; continue; }
+    buf += c; i++;
+  }
+  pushDecl();
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function minifyCSS(s) {
+  const STR = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/.source;
+  return stripBom(s)
+    .replace(new RegExp(STR + '|\\/\\*[\\s\\S]*?\\*\\/|\\s+', 'g'), (m, str) => str ? str : (m.startsWith('/*') ? '' : ' '))
+    .replace(new RegExp(STR + '|\\s*([{};,>])\\s*|:\\s+', 'g'), (m, str, p) => str ? str : p ? p : ':')
+    .replace(/;}/g, '}').trim();
+}
+
+/* -------------------------------- JavaScript -------------------------------- */
+const JS_PUNC = ['>>>=', '...', '===', '!==', '**=', '<<=', '>>=', '>>>', '&&=', '||=', '??=', '=>', '==', '!=', '<=', '>=', '&&', '||', '??', '?.', '++', '--', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '**', '<<', '>>'];
+const KW_NONVALUE = new Set('return typeof instanceof in of new delete void throw case do else yield await extends'.split(' '));
+const SPACE_PAREN_KW = new Set('if for while switch catch return typeof await yield in of case do else void delete throw async with instanceof'.split(' '));
+const OBJ_PREV_KW = new Set('return typeof case yield await const let var import export in of throw default new void delete'.split(' '));
+const BIN = new Set(['=', '==', '===', '!=', '!==', '<', '>', '<=', '>=', '+', '-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '>>>', '&&', '||', '??', '+=', '-=', '*=', '/=', '%=', '**=', '&=', '|=', '^=', '<<=', '>>=', '>>>=', '&&=', '||=', '??=', '=>']);
+const isValueTok = p => !!p && (p.t === 'num' || p.t === 'str' || p.t === 'tpl' || p.t === 'regex' || (p.t === 'word' && !KW_NONVALUE.has(p.v)) || p.v === ')' || p.v === ']' || p.v === '}' || !!p.postfix);
+
+function jsTokens(s) {
+  const t = []; let i = 0, nl = 0; const n = s.length;
+  const lastSig = () => { for (let k = t.length - 1; k >= 0; k--) if (t[k].t !== 'lcom' && t[k].t !== 'bcom') return t[k]; return null; };
+  const skipString = j => { const q = s[j], st = j; j++; while (j < n) { const c = s[j]; if (c === '\\') { j += 2; continue; } if (c === q) return j + 1; if (c === '\n') break; j++; } throw errAt(s, st, 'Chuỗi chưa đóng dấu ' + q); };
+  const skipTemplate = j => {
+    const st = j; j++;
+    while (j < n) { const c = s[j]; if (c === '\\') { j += 2; continue; } if (c === '`') return j + 1; if (c === '$' && s[j + 1] === '{') { j = skipExpr(j + 2); continue; } j++; }
+    throw errAt(s, st, 'Template string chưa đóng dấu `');
+  };
+  const skipExpr = j => {
+    let depth = 1;
+    while (j < n) {
+      const c = s[j];
+      if (c === '"' || c === "'") { j = skipString(j); continue; }
+      if (c === '`') { j = skipTemplate(j); continue; }
+      if (c === '/' && s[j + 1] === '/') { while (j < n && s[j] !== '\n') j++; continue; }
+      if (c === '/' && s[j + 1] === '*') { const e = s.indexOf('*/', j + 2); j = e < 0 ? n : e + 2; continue; }
+      if (c === '{') depth++; else if (c === '}') { depth--; if (!depth) return j + 1; }
+      j++;
+    }
+    return n;
+  };
+  if (s.startsWith('#!')) { const e = s.indexOf('\n'); i = e < 0 ? n : e; t.push({ t: 'lcom', v: s.slice(0, i), nl: 0, pos: 0 }); }
+  while (i < n) {
+    const c = s[i];
+    if (c === '\n') { nl++; i++; continue; }
+    if (/[ \t\r\v\f\u00A0\u2028\u2029\uFEFF]/.test(c)) { i++; continue; }
+    const st = i; let tk;
+    if (c === '/' && s[i + 1] === '/') { while (i < n && s[i] !== '\n') i++; tk = { t: 'lcom', v: s.slice(st, i).replace(/\s+$/, '') }; }
+    else if (c === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); if (e < 0) throw errAt(s, st, 'Comment /* chưa đóng'); i = e + 2; tk = { t: 'bcom', v: s.slice(st, i) }; }
+    else if (c === '"' || c === "'") { i = skipString(i); tk = { t: 'str', v: s.slice(st, i) }; }
+    else if (c === '`') { i = skipTemplate(i); tk = { t: 'tpl', v: s.slice(st, i) }; }
+    else if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(s[i + 1] || ''))) {
+      const m = /^(?:0[xX][\da-fA-F_]+n?|0[oO][0-7_]+n?|0[bB][01_]+n?|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?n?)/.exec(s.slice(i, i + 200));
+      i += m ? m[0].length : 1; tk = { t: 'num', v: s.slice(st, i) };
+    }
+    else if (/[A-Za-z_$\u00C0-\uFFFF]/.test(c) || (c === '#' && /[A-Za-z_$]/.test(s[i + 1] || ''))) { i++; while (i < n && /[\w$\u00C0-\uFFFF]/.test(s[i])) i++; tk = { t: 'word', v: s.slice(st, i) }; }
+    else if (c === '/' && !isValueTok(lastSig())) {
+      let j = i + 1, cls = false;
+      while (j < n) { const d = s[j]; if (d === '\\') { j += 2; continue; } if (d === '\n') throw errAt(s, st, 'Biểu thức regex chưa đóng'); if (cls) { if (d === ']') cls = false; } else if (d === '[') cls = true; else if (d === '/') break; j++; }
+      j++; while (j < n && /[a-z]/i.test(s[j])) j++;
+      i = j; tk = { t: 'regex', v: s.slice(st, i) };
+    }
+    else {
+      let p = null; for (const q of JS_PUNC) if (s.startsWith(q, i)) { p = q; break; }
+      if (!p) p = c;
+      if (p === '?.' && /\d/.test(s[i + 2] || '')) p = '?';
+      i += p.length; tk = { t: 'punc', v: p };
+    }
+    tk.nl = nl; tk.pos = st; nl = 0; t.push(tk);
+  }
+  return t;
+}
+
+function formatJS(src, ind) {
+  src = stripBom(src); if (!src.trim()) return '';
+  const T = jsTokens(src), P = makePrinter(ind);
+  const stack = [{ type: 'top' }], top = () => stack[stack.length - 1];
+  let prev = null, prevUnary = false, lastParen = null, caseColon = false, lastColonCase = false;
+  const stmtCtx = f => f.type === 'top' || f.type === 'block' || f.type === 'switch';
+  const endStmt = f => { if (f.chain) { P.dedent(); f.chain = false; } while (f.oneLine) { P.dedent(); f.oneLine--; } };
+  const nextSig = i => { for (let k = i + 1; k < T.length; k++) if (T[k].t !== 'lcom' && T[k].t !== 'bcom') return T[k]; return null; };
+  const err = (m, tk) => errAt(src, tk.pos, m);
+  const spaceGeneric = () => {
+    if (!prev || prevUnary) return false;
+    if (prev.t === 'punc') return !['(', '[', '.', '?.', '...', '@', '!', '~'].includes(prev.v);
+    return true;
+  };
+  const spaceBeforeOpen = v => {
+    if (!prev || prevUnary) return false;
+    if (prev.t === 'word') return !prev.prop && (v === '(' ? SPACE_PAREN_KW.has(prev.v) : KW_NONVALUE.has(prev.v));
+    if (prev.t === 'punc') return !['(', '[', '.', '?.', '...', ')', ']', '}', '!', '~', '@'].includes(prev.v);
+    return false;
+  };
+  const canInline = i => {
+    let depth = 0, len = 0;
+    for (let k = i; k < T.length; k++) {
+      const x = T[k];
+      if (k > i && x.nl > 0) return false;
+      if (x.t === 'lcom' || x.t === 'bcom' || x.v === '=>' || x.v === ';') return false;
+      if (x.v === '{') { if (++depth > 1) return false; }
+      else if (x.v === '}') { if (--depth === 0) return len <= 60; }
+      len += x.v.length + 1;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < T.length; i++) {
+    const tk = T[i], v = tk.v, f = top();
+    let un = false;
+
+    if (tk.t === 'lcom' || tk.t === 'bcom') {
+      if (tk.nl > 0 || !prev) { if (tk.nl >= 2 && prev) P.blankLine(); P.nl(); }
+      else if (P.pending) P.cancelNl();
+      P.write(tk.t === 'bcom' ? reindentBlock(v, ind.repeat(P.level), true) : v, true);
+      const nx = T[i + 1];
+      if (tk.t === 'lcom' || (nx && nx.nl > 0)) P.nl();
+      continue;
+    }
+
+    // Giữ xuống dòng của code gốc khi cần (an toàn với code không dùng dấu ;)
+    if (!P.pending && prev && tk.nl > 0 && stmtCtx(f)) {
+      const restricted = prev.t === 'word' && /^(return|break|continue|throw|yield)$/.test(prev.v);
+      const contPrev = prev.t === 'punc' && !/^(\)|\]|\}|\+\+|--)$/.test(prev.v);
+      const contNext = tk.t === 'punc' && (['.', '?.', ')', ']', ',', ';', ':', '?', '(', '['].includes(v) || BIN.has(v) ||
+        (v === '{' && (prev.v === ')' || /^(else|do|try|finally)$/.test(prev.v))));
+      if (restricted || (!contPrev && !contNext)) {
+        const bodyOf = (prev.v === ')' && lastParen && /^(if|for|while|with)$/.test(lastParen.kw)) || (prev.t === 'word' && /^(else|do)$/.test(prev.v));
+        if (bodyOf) { P.indent(); f.oneLine = (f.oneLine || 0) + 1; }
+        else endStmt(f);
+        P.nl();
+      }
+    }
+    if (tk.nl >= 2 && P.pending && prev && prev.v !== '{' && v !== '}') P.blankLine();
+
+    if (tk.t === 'punc') {
+      switch (v) {
+        case '{': {
+          let type;
+          if (prev && prev.v === ')' && lastParen && lastParen.kw === 'switch') type = 'switch';
+          else if (!prev) type = 'block';
+          else if (prev.t === 'punc') type = ([')', ';', '{', '}', '=>'].includes(prev.v) || (prev.v === ':' && lastColonCase)) ? 'block' : 'object';
+          else if (prev.t === 'word') type = OBJ_PREV_KW.has(prev.v) ? 'object' : 'block';
+          else type = 'block';
+          const fr = { type, pos: tk.pos, isDo: !!prev && prev.v === 'do' };
+          const sp = !!prev && !prevUnary && !['(', '[', '...', '!'].includes(prev.v);
+          if (T[i + 1] && T[i + 1].v === '}') { fr.empty = true; P.write('{', sp); }
+          else if (type === 'object' && canInline(i)) { fr.inline = true; P.write('{', sp); }
+          else { P.write('{', sp); P.indent(); P.nl(); }
+          stack.push(fr); break;
+        }
+        case '}': {
+          if (!['block', 'object', 'switch'].includes(f.type)) throw err(f.type === 'top' ? 'Thừa dấu }' : 'Dấu } không khớp (thiếu dấu đóng ngoặc ' + (f.type === 'paren' ? ')' : ']') + ' trước đó)', tk);
+          stack.pop();
+          if (f.empty) P.write('}', false);
+          else if (f.inline) P.write('}', true);
+          else { endStmt(f); if (f.type === 'switch' && f.caseInd) P.dedent(); P.dedent(); P.nl(); P.write('}', false); }
+          const nx = nextSig(i);
+          if (!nx) break;
+          if (nx.t === 'word' && (/^(else|catch|finally)$/.test(nx.v) || (nx.v === 'while' && f.isDo))) break;
+          if (nx.t === 'word' && /^(from|as)$/.test(nx.v) && f.type === 'object') break;
+          if (nx.t === 'punc' && [')', ']', ',', ';', '.', '?.'].includes(nx.v)) break;
+          if (f.type === 'object' && nx.t === 'punc' && nx.v !== '{' && nx.v !== '}') break;
+          if ((f.inline || f.empty) && nx.t === 'punc' && nx.v !== '{' && nx.v !== '}') break;
+          P.nl(); break;
+        }
+        case '(': case '[': {
+          P.write(v, spaceBeforeOpen(v));
+          const fr = { type: v === '(' ? 'paren' : 'bracket', kw: prev && prev.t === 'word' ? prev.v : null, pos: tk.pos };
+          const nx = T[i + 1];
+          if (nx && nx.nl > 0 && nx.v !== (v === '(' ? ')' : ']')) { fr.multi = true; P.indent(); P.nl(); }
+          stack.push(fr); break;
+        }
+        case ')': case ']': {
+          const want = v === ')' ? 'paren' : 'bracket';
+          if (f.type !== want) throw err(f.type === 'top' ? `Thừa dấu ${v}` : `Dấu ${v} không khớp với dấu mở trước đó`, tk);
+          stack.pop(); endStmt(f);
+          if (f.multi) { P.dedent(); if (tk.nl > 0) P.nl(); }
+          P.write(v, false);
+          if (v === ')') lastParen = f;
+          break;
+        }
+        case ';':
+          P.write(';', false);
+          if (f.type !== 'paren') { endStmt(f); P.nl(); }
+          break;
+        case ',': {
+          P.write(',', false);
+          const nx = T[i + 1];
+          if (f.type === 'object' && !f.inline) { endStmt(f); P.nl(); }
+          else if (nx && nx.nl > 0 && (f.multi || stmtCtx(f))) { endStmt(f); P.nl(); }
+          break;
+        }
+        case ':':
+          if (f.tern > 0) { f.tern--; P.write(':', true); lastColonCase = false; }
+          else if (caseColon) {
+            caseColon = false; lastColonCase = true; P.write(':', false);
+            const nx = nextSig(i);
+            if (!(nx && nx.v === '{')) { if (f.type === 'switch' && !f.caseInd) { P.indent(); f.caseInd = true; } P.nl(); }
+          } else { P.write(':', false); lastColonCase = false; }
+          break;
+        case '?': f.tern = (f.tern || 0) + 1; P.write('?', true); break;
+        case '.': case '?.':
+          if (tk.nl > 0 && prev) { if (!f.chain) { f.chain = true; P.indent(); } P.nl(); }
+          P.write(v, false); un = true; break;
+        case '...': case '@': case '!': case '~':
+          P.write(v, spaceGeneric()); un = true; break;
+        case '++': case '--':
+          if (isValueTok(prev) && tk.nl === 0) { P.write(v, false); tk.postfix = true; }
+          else { P.write(v, spaceGeneric()); un = true; }
+          break;
+        case '*':
+          if (prev && (prev.v === 'function' || prev.v === 'yield')) { P.write('*', false); break; }
+          P.write('*', true); break;
+        case '+': case '-':
+          if (!isValueTok(prev)) { P.write(v, spaceGeneric()); un = true; break; }
+          P.write(v, true); break;
+        default:
+          P.write(v, BIN.has(v) ? true : spaceGeneric());
+      }
+    } else if (tk.t === 'word') {
+      if (prev && (prev.v === '.' || prev.v === '?.')) tk.prop = true;
+      if (f.type === 'switch' && (v === 'case' || (v === 'default' && nextSig(i) && nextSig(i).v === ':'))) {
+        if (f.caseInd) { P.dedent(); f.caseInd = false; }
+        P.nl(); caseColon = true;
+      }
+      P.write(v, spaceGeneric());
+    } else {
+      P.write(v, spaceGeneric());
+    }
+    if (tk.t !== 'punc' || v !== '.' && v !== '?.') { /* noop */ }
+    prev = tk; prevUnary = un;
+  }
+  if (stack.length > 1) {
+    const f = top();
+    const ch = f.type === 'paren' ? '(' : f.type === 'bracket' ? '[' : '{';
+    throw errAt(src, f.pos, `Dấu ${ch} chưa được đóng`);
+  }
+  return P.done();
+}
+
+/* --------------------------------- Markdown --------------------------------- */
+const dispLen = s => { let w = 0; for (const ch of s.normalize('NFC')) { const c = ch.codePointAt(0); if (c >= 0x300 && c <= 0x36f) continue; w += (c >= 0x1100 && (c <= 0x115f || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || c >= 0x1f300)) ? 2 : 1; } return w; };
+function splitRow(r) {
+  let x = r.trim(); if (x.startsWith('|')) x = x.slice(1); if (x.endsWith('|') && !x.endsWith('\\|')) x = x.slice(0, -1);
+  const cells = []; let cur = '', code = false;
+  for (let i = 0; i < x.length; i++) {
+    const c = x[i];
+    if (c === '\\' && x[i + 1] === '|') { cur += '\\|'; i++; continue; }
+    if (c === '`') code = !code;
+    if (c === '|' && !code) { cells.push(cur.trim()); cur = ''; continue; }
+    cur += c;
+  }
+  cells.push(cur.trim()); return cells;
+}
+function fmtTable(rows) {
+  const cells = rows.map(splitRow), ncol = Math.max(...cells.map(r => r.length));
+  const align = [], w = Array(ncol).fill(3);
+  for (let c = 0; c < ncol; c++) { const s = (cells[1][c] || '').trim(); align[c] = s.startsWith(':') && s.endsWith(':') ? 'c' : s.endsWith(':') ? 'r' : s.startsWith(':') ? 'l' : ''; }
+  cells.forEach((r, ri) => { if (ri !== 1) for (let c = 0; c < ncol; c++) w[c] = Math.max(w[c], dispLen(r[c] || '')); });
+  return cells.map((r, ri) => '| ' + Array.from({ length: ncol }, (_, c) => {
+    const a = align[c];
+    if (ri === 1) { const d = '-'.repeat(w[c] - (a === 'c' ? 2 : a ? 1 : 0)); return a === 'c' ? ':' + d + ':' : a === 'r' ? d + ':' : a === 'l' ? ':' + d : d; }
+    const v = r[c] || '', p = w[c] - dispLen(v);
+    return a === 'r' ? ' '.repeat(p) + v : a === 'c' ? ' '.repeat(p >> 1) + v + ' '.repeat(p - (p >> 1)) : v + ' '.repeat(p);
+  }).join(' | ') + ' |');
+}
+function formatMD(s) {
+  s = stripBom(s).replace(/\r\n?/g, '\n'); if (!s.trim()) return '';
+  const L = s.split('\n'), out = [];
+  let fence = null, needBlank = false;
+  const last = () => out.length ? out[out.length - 1] : '';
+  const ensureBlank = () => { if (out.length && last() !== '') out.push(''); };
+  const isListLine = x => /^\s*([*+-]|\d+[.)])[ \t]+/.test(x);
+  const SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  for (let i = 0; i < L.length; i++) {
+    let line = L[i];
+    if (fence) {
+      out.push(line);
+      if (new RegExp('^\\s*' + (fence.ch === '`' ? '`' : '~') + '{' + fence.len + ',}\\s*$').test(line)) { fence = null; needBlank = true; }
+      continue;
+    }
+    const fm = /^(\s*)(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fm) { if (!fm[1]) ensureBlank(); else if (needBlank) ensureBlank(); needBlank = false; fence = { ch: fm[2][0], len: fm[2].length }; out.push(line.replace(/\s+$/, '')); continue; }
+    const hard = /\S {2,}$/.test(line);
+    line = line.replace(/\s+$/, '') + (hard ? '  ' : '');
+    if (!line.trim()) { if (out.length && last() !== '') out.push(''); continue; }
+    if (needBlank) { ensureBlank(); needBlank = false; }
+    let m;
+    if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/.exec(line))) { ensureBlank(); out.push(m[1] + (m[2] ? ' ' + m[2] : '')); needBlank = true; continue; }
+    const prevText = last() !== '' && !/^ {0,3}#/.test(last());
+    if (/^ {0,3}(=+|-+)[ \t]*$/.test(line) && prevText && !isListLine(last())) { out.push(line.trim()); needBlank = true; continue; }
+    if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) { ensureBlank(); out.push('---'); needBlank = true; continue; }
+    if (line.includes('|') && L[i + 1] !== undefined && SEP.test(L[i + 1]) && L[i + 1].includes('-')) {
+      const rows = []; let j = i;
+      while (j < L.length && L[j].includes('|') && L[j].trim()) rows.push(L[j++]);
+      ensureBlank(); fmtTable(rows).forEach(r => out.push(r)); needBlank = true; i = j - 1; continue;
+    }
+    if ((m = /^(\s*)([*+-])([ \t]+)(.*)$/.exec(line))) {
+      if (!m[1] && last() !== '' && !isListLine(last()) && !/^\s/.test(last())) ensureBlank();
+      out.push(m[1] + '-' + m[3] + m[4]); continue;
+    }
+    if ((m = /^(\s*)(\d+[.)])([ \t]+)/.exec(line))) {
+      if (!m[1] && last() !== '' && !isListLine(last()) && !/^\s/.test(last())) ensureBlank();
+      out.push(line); continue;
+    }
+    out.push(line);
+  }
+  while (out.length && out[0] === '') out.shift();
+  while (out.length && out[out.length - 1] === '') out.pop();
+  return out.join('\n');
+}
+
+/* --------------------------------- Chung --------------------------------- */
+function detect(s) {
+  const t = stripBom(s).trim(); if (!t) return null;
+  if (/^[\[{]/.test(t)) { try { JSON.parse(t); return 'json'; } catch (e) { if (/^\{\s*("|\/\/|\/\*|})/.test(t) || /^\[\s*[\[{"\d\-\]tfn]/.test(t)) return 'json'; } }
+  if (t.startsWith('<?xml')) return 'xml';
+  if (t.startsWith('<')) {
+    if (/^<!doctype\s+html/i.test(t) || /<(html|head|body|div|span|p|a|ul|ol|li|table|tr|td|script|style|br|img|input|form|button|section|header|footer|nav|main|h[1-6]|meta|link|template|label|select|textarea)[\s>\/]/i.test(t)) return 'html';
+    return 'xml';
+  }
+  const jsHint = /\b(function|const|let|var|return|import|export|console\.|document\.|window\.|=>)/.test(t);
+  if (!jsHint && /^[^{};]*\{[^{}]*:[^{}]*\}/.test(t) && !/\b(if|for|while)\b/.test(t)) return 'css';
+  if (!jsHint && /^\s*(@media|@import|@charset|[.#]?[\w-]+(\s*[,>+~\s]\s*[.#:]?[\w-]+)*\s*\{)/.test(t)) return 'css';
+  if (/^(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```)/m.test(t) && !/[;{]\s*$/m.test(t)) return 'md';
+  if (jsHint || /[;{}]\s*$/m.test(t)) return 'js';
+  return 'md';
+}
+function beautify(lang, src, ind) {
+  switch (lang) {
+    case 'json': return formatJSON(src, ind);
+    case 'xml': return formatXML(src, ind);
+    case 'html': return formatHTML(src, ind, 120);
+    case 'js': return formatJS(src, ind);
+    case 'css': return formatCSS(src, ind);
+    case 'md': return formatMD(src);
+  }
+  throw new FmtError('Không nhận ra ngôn ngữ, hãy chọn ở ô "Ngôn ngữ".');
+}
+function minify(lang, src) {
+  if (lang === 'json') return minifyJSON(src);
+  if (lang === 'xml') return minifyXML(src);
+  if (lang === 'css') return minifyCSS(src);
+  throw new FmtError('Minify chỉ hỗ trợ JSON, XML và CSS.');
+}
+return { beautify, minify, detect, FmtError, formatJSON, formatXML, formatHTML, formatCSS, formatJS, formatMD, minifyJSON, minifyXML, minifyCSS };
+})();
+if (typeof module !== 'undefined') module.exports = Fmt;
+
+/* =========================== GIAO DIỆN =========================== */
+(() => {
+  if (typeof document === 'undefined') return;
+  const $ = id => document.getElementById(id);
+  const input = $('input'), output = $('output'), lang = $('lang'), indentSel = $('indent'), status = $('status'), autoPaste = $('autoPaste');
+  const NAMES = { json: 'JSON', xml: 'XML', html: 'HTML', js: 'JavaScript', css: 'CSS', md: 'Markdown' };
+  const EXT = { json: 'json', jsonc: 'json', geojson: 'json', xml: 'xml', xsd: 'xml', xsl: 'xml', xslt: 'xml', wsdl: 'xml', svg: 'xml', plist: 'xml', config: 'xml', csproj: 'xml', pom: 'xml', html: 'html', htm: 'html', xhtml: 'html', vue: 'html', js: 'js', mjs: 'js', cjs: 'js', jsx: 'js', css: 'css', scss: 'css', less: 'css', md: 'md', markdown: 'md' };
+  const OUT_EXT = { json: 'json', xml: 'xml', html: 'html', js: 'js', css: 'css', md: 'md' };
+  let fileName = null;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('cbeautify.' + k); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('cbeautify.' + k, v); } catch (e) {} }
+  };
+  lang.value = store.get('lang', 'auto');
+  indentSel.value = store.get('indent', '2');
+  autoPaste.checked = store.get('autoPaste', '1') === '1';
+
+  const ind = () => indentSel.value === 'tab' ? '\t' : ' '.repeat(+indentSel.value);
+  const curLang = () => lang.value === 'auto' ? Fmt.detect(input.value) : lang.value;
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  function gutter(ta, g) {
+    const n = ta.value.split('\n').length;
+    if (g._n !== n) { let s = ''; for (let i = 1; i <= n; i++) s += i + '\n'; g.textContent = s; g._n = n; }
+    g.scrollTop = ta.scrollTop;
+  }
+  function refresh() {
+    gutter(input, $('inGut')); gutter(output, $('outGut'));
+    const L = curLang();
+    $('inInfo').textContent = input.value ? '(' + (L ? (lang.value === 'auto' ? 'tự nhận: ' : '') + NAMES[L] : '?') + (fileName ? ', ' + fileName : '') + ')' : '';
+    $('outInfo').textContent = output.value ? '(' + output.value.split('\n').length + ' dòng)' : '';
+    $('btnMin').disabled = !['json', 'xml', 'css'].includes(L);
+  }
+  function setStatus(msg, cls) { status.className = 'status ' + (cls || ''); status.textContent = msg; }
+  function jumpTo(line, col) {
+    const lines = input.value.split('\n'); let pos = 0;
+    for (let i = 0; i < line - 1 && i < lines.length; i++) pos += lines[i].length + 1;
+    const len = (lines[line - 1] || '').length, start = pos + Math.min(len, Math.max(0, (col || 1) - 1));
+    input.focus(); input.setSelectionRange(start, pos + len);
+    const lh = parseFloat(getComputedStyle(input).lineHeight) || 19;
+    input.scrollTop = Math.max(0, (line - 6) * lh);
+    gutter(input, $('inGut'));
+  }
+  function run(mode) {
+    const src = input.value, L = curLang();
+    if (!src.trim()) { output.value = ''; setStatus('Chưa có nội dung để format.'); refresh(); return; }
+    const t0 = performance.now();
+    try {
+      const res = mode === 'min' ? Fmt.minify(L, src) : Fmt.beautify(L, src, ind());
+      output.value = res; output.scrollTop = 0;
+      setStatus(`Đã ${mode === 'min' ? 'minify' : 'format'} ${NAMES[L]}${lang.value === 'auto' ? ' (tự nhận)' : ''}: ${res.split('\n').length} dòng, ${Math.round(performance.now() - t0)} ms`, 'ok');
+    } catch (e) {
+      if (e instanceof Fmt.FmtError && e.line) {
+        status.className = 'status err';
+        status.innerHTML = 'Lỗi: ' + esc(e.message) + ' tại <a id="jump">dòng ' + e.line + (e.col ? ', cột ' + e.col : '') + '</a> (bấm để xem)';
+        $('jump').onclick = () => jumpTo(e.line, e.col);
+      } else setStatus('Lỗi: ' + (e.message || e), 'err');
+    }
+    refresh();
+  }
+
+  $('btnFmt').onclick = () => run('fmt');
+  $('btnMin').onclick = () => run('min');
+  document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); run('fmt'); }
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (!document.execCommand('insertText', false, e.shiftKey ? '' : ind())) input.setRangeText(ind(), input.selectionStart, input.selectionEnd, 'end');
+    }
+  });
+  input.addEventListener('paste', () => setTimeout(() => { if (autoPaste.checked) run('fmt'); else refresh(); }, 0));
+  let tmr; input.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(refresh, 120); gutter(input, $('inGut')); });
+  input.addEventListener('scroll', () => { $('inGut').scrollTop = input.scrollTop; });
+  output.addEventListener('scroll', () => { $('outGut').scrollTop = output.scrollTop; });
+  output.addEventListener('input', () => gutter(output, $('outGut')));
+  lang.onchange = () => { store.set('lang', lang.value); if (output.value) run('fmt'); else refresh(); };
+  indentSel.onchange = () => { store.set('indent', indentSel.value); if (output.value) run('fmt'); };
+  autoPaste.onchange = () => store.set('autoPaste', autoPaste.checked ? '1' : '0');
+
+  $('btnCopy').onclick = () => {
+    const done = () => { const b = $('btnCopy'); b.textContent = 'Đã copy'; setTimeout(() => b.textContent = 'Copy', 1200); };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(output.value).then(done, () => { output.select(); document.execCommand('copy'); done(); });
+    else { output.select(); document.execCommand('copy'); done(); }
+  };
+  $('btnUse').onclick = () => { input.value = output.value; refresh(); input.focus(); };
+  $('btnClear').onclick = () => { input.value = ''; output.value = ''; fileName = null; setStatus('Đã xoá.'); refresh(); input.focus(); };
+  $('btnSave').onclick = () => {
+    if (!output.value) return;
+    const L = curLang() || 'txt';
+    const name = fileName || ('formatted.' + (OUT_EXT[L] || 'txt'));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([output.value + '\n'], { type: 'text/plain;charset=utf-8' }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  };
+  function readFile(f) {
+    if (!f) return;
+    f.text().then(txt => {
+      input.value = txt; fileName = f.name;
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      if (EXT[ext]) lang.value = EXT[ext];
+      run('fmt');
+    });
+  }
+  $('btnOpen').onclick = () => $('file').click();
+  $('file').onchange = e => { readFile(e.target.files[0]); e.target.value = ''; };
+  const ed = $('inEd');
+  ['dragenter', 'dragover'].forEach(ev => ed.addEventListener(ev, e => { e.preventDefault(); ed.classList.add('dragging'); }));
+  ['dragleave', 'drop'].forEach(ev => ed.addEventListener(ev, e => { e.preventDefault(); ed.classList.remove('dragging'); }));
+  ed.addEventListener('drop', e => readFile(e.dataTransfer.files[0]));
+  refresh();
+})();
+</script>
+</body>
+</html>
