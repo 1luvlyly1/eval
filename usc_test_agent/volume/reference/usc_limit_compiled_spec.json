@@ -1,0 +1,164 @@
+[
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0001",
+    "output": "usc_limit_by_aum_l6m",
+    "inputs": {
+      "td_avg_l180d_t1":    {"null": "ZERO", "kind": "amount"},
+      "bond_avg_l180d_t1":  {"null": "ZERO", "kind": "amount"},
+      "fund_avg_l180d_t1":  {"null": "ZERO", "kind": "amount"},
+      "cdbl_avg_l180d_t1":  {"null": "ZERO", "kind": "amount"},
+      "stock_avg_l180d_t1": {"null": "UNSPECIFIED", "assume": "ZERO", "kind": "amount"}
+    },
+    "let": [["aum_6m", "td_avg_l180d_t1 + bond_avg_l180d_t1 + fund_avg_l180d_t1 + cdbl_avg_l180d_t1"]],
+    "result": "aum_6m * 0.1 + stock_avg_l180d_t1 * 0",
+    "post": [{"when": "result < 0", "then": "0", "src": "special_rules[3]"}],
+    "test_hints": {"negative_inputs": ["td_avg_l180d_t1"], "ignored_inputs": ["stock_avg_l180d_t1"]}
+  },
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0002",
+    "output": "usc_limit_by_aum_l3m",
+    "inputs": {
+      "td_avg_l90d_t1":    {"null": "ZERO", "kind": "amount"},
+      "bond_avg_l90d_t1":  {"null": "ZERO", "kind": "amount"},
+      "fund_avg_l90d_t1":  {"null": "ZERO", "kind": "amount"},
+      "cdbl_avg_l90d_t1":  {"null": "ZERO", "kind": "amount"},
+      "stock_avg_l90d_t1": {"null": "UNSPECIFIED", "assume": "ZERO", "kind": "amount"}
+    },
+    "let": [["aum_3m", "td_avg_l90d_t1 + bond_avg_l90d_t1 + fund_avg_l90d_t1 + cdbl_avg_l90d_t1"]],
+    "result": "aum_3m * 0.05 + stock_avg_l90d_t1 * 0",
+    "post": [{"when": "result < 0", "then": "0", "src": "special_rules[3]"}],
+    "test_hints": {"negative_inputs": ["bond_avg_l90d_t1"], "ignored_inputs": ["stock_avg_l90d_t1"]}
+  },
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0003",
+    "output": "benchmark_multiplier",
+    "inputs": {
+      "td_avg_l180d_t1":   {"null": "ZERO", "kind": "amount"},
+      "bond_avg_l180d_t1": {"null": "ZERO", "kind": "amount"},
+      "fund_avg_l180d_t1": {"null": "ZERO", "kind": "amount"},
+      "cdbl_avg_l180d_t1": {"null": "ZERO", "kind": "amount"}
+    },
+    "let": [["aum_6m", "td_avg_l180d_t1 + bond_avg_l180d_t1 + fund_avg_l180d_t1 + cdbl_avg_l180d_t1"]],
+    "table": [
+      {"when": "aum_6m > 50000000000", "then": "1.2"},
+      {"when": "aum_6m >= 10000000000 and aum_6m <= 50000000000", "then": "1.1"},
+      {"when": "aum_6m > 0 and aum_6m < 10000000000", "then": "1"},
+      {"when": "aum_6m == 0", "then": "0"},
+      {"when": "aum_6m < 0", "then": "0"}
+    ],
+    "default": null,
+    "test_hints": {"negative_inputs": ["fund_avg_l180d_t1"]}
+  },
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0004",
+    "output": "usc_limit_by_benchmarking",
+    "inputs": {
+      "max_cc_limit_other_fis_cic_s11t": {"null": "ZERO", "kind": "amount"},
+      "benchmark_multiplier":            {"null": "ZERO", "kind": "ratio"}
+    },
+    "overrides": [{"when": "max_cc_limit_other_fis_cic_s11t < 0", "then": "0", "src": "special_rules[1]"}],
+    "result": "max_cc_limit_other_fis_cic_s11t * benchmark_multiplier"
+  },
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0005",
+    "output": "max_usc_limit_by_remaining_repayment",
+    "inputs": {
+      "final_income":          {"null": "ZERO", "kind": "amount"},
+      "total_monthly_payment": {"null": "ZERO", "kind": "amount"}
+    },
+    "result": "(final_income * 0.95 - total_monthly_payment) / 0.05",
+    "post": [{"when": "result < 0", "then": "0", "src": "special_rules[1]"}]
+  },
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0006",
+    "output": "min_usc_limit_by_rating",
+    "inputs": {
+      "priority_program": {"null": "KEEP", "kind": "category",
+                           "values": ["AUM", "FAMILY", "CORPORATE.X.PLUS", "CORPORATE.PLUS"]},
+      "pd":               {"null": "KEEP", "kind": "ratio"}
+    },
+    "overrides": [{"when": "not IS_NULL(pd) and pd <= 0", "then": "0", "src": "special_rules[0]: pd <= 0 -> 0"}],
+    "table": [
+      {"when": "IS_NULL(priority_program)", "then": "0"},
+      {"when": "priority_program == 'AUM' and pd > 0 and pd <= 0.0028", "then": "500000000"},
+      {"when": "priority_program == 'AUM' and pd > 0.0028 and pd <= 0.0135", "then": "500000000"},
+      {"when": "priority_program == 'AUM' and pd > 0.0135 and pd <= 0.0427", "then": "400000000"},
+      {"when": "priority_program == 'AUM' and IS_NULL(pd)", "then": "400000000"},
+      {"when": "priority_program == 'AUM' and pd == 0", "then": "400000000"},
+      {"when": "priority_program == 'AUM' and pd > 0.0427", "then": "0"},
+      {"when": "priority_program == 'FAMILY' and pd > 0 and pd <= 0.0427", "then": "100000000"},
+      {"when": "priority_program == 'FAMILY' and IS_NULL(pd)", "then": "100000000"},
+      {"when": "priority_program == 'FAMILY' and pd == 0", "then": "100000000"},
+      {"when": "priority_program == 'FAMILY' and pd > 0.0427", "then": "0"},
+      {"when": "priority_program == 'CORPORATE.X.PLUS' and pd > 0 and pd <= 0.0427", "then": "500000000"},
+      {"when": "priority_program == 'CORPORATE.X.PLUS' and IS_NULL(pd)", "then": "500000000"},
+      {"when": "priority_program == 'CORPORATE.X.PLUS' and pd == 0", "then": "500000000"},
+      {"when": "priority_program == 'CORPORATE.X.PLUS' and pd > 0.0427", "then": "0"},
+      {"when": "priority_program == 'CORPORATE.PLUS' and pd > 0 and pd <= 0.0427", "then": "500000000"},
+      {"when": "priority_program == 'CORPORATE.PLUS' and IS_NULL(pd)", "then": "500000000"},
+      {"when": "priority_program == 'CORPORATE.PLUS' and pd == 0", "then": "500000000"},
+      {"when": "priority_program == 'CORPORATE.PLUS' and pd > 0.0427", "then": "0"},
+      {"when": "not IS_NULL(priority_program) and NOT_IN(priority_program, ['AUM', 'FAMILY', 'CORPORATE.X.PLUS', 'CORPORATE.PLUS']) and pd > 0 and pd <= 0.0427", "then": "300000000"},
+      {"when": "not IS_NULL(priority_program) and NOT_IN(priority_program, ['AUM', 'FAMILY', 'CORPORATE.X.PLUS', 'CORPORATE.PLUS']) and IS_NULL(pd)", "then": "300000000"},
+      {"when": "not IS_NULL(priority_program) and NOT_IN(priority_program, ['AUM', 'FAMILY', 'CORPORATE.X.PLUS', 'CORPORATE.PLUS']) and pd == 0", "then": "300000000"},
+      {"when": "not IS_NULL(priority_program) and NOT_IN(priority_program, ['AUM', 'FAMILY', 'CORPORATE.X.PLUS', 'CORPORATE.PLUS']) and pd > 0.0427", "then": "0"}
+    ],
+    "default": null,
+    "notes": [
+      {"severity": "MAJOR", "type": "AMBIGUOUS",
+       "text": "priority_program matching: case and surrounding spaces are not specified ('aum', ' AUM ') and an empty string is not covered (is '' NULL or 'Còn lại'?).",
+       "question": "Is the match exact (case-sensitive)? Is '' treated as NULL?"},
+      {"severity": "INFO", "type": "NOT_OBSERVABLE",
+       "text": "AUM rows pd in (0, 0.0028] and (0.0028, 0.0135] both return 500,000,000, so the 0.0028 boundary cannot be told apart from the outside.",
+       "question": "Intended (two rows kept for traceability), or should one of them return a different value?"}
+    ]
+  },
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0007",
+    "output": "available_usc_limit",
+    "inputs": {
+      "max_usc_limit_by_remaining_repayment": {"null": "ZERO", "kind": "amount"},
+      "usc_limit_by_benchmarking":            {"null": "ZERO", "kind": "amount"},
+      "usc_limit_by_aum_l6m":                 {"null": "ZERO", "kind": "amount"},
+      "usc_limit_by_aum_l3m":                 {"null": "ZERO", "kind": "amount"}
+    },
+    "result": "MIN(max_usc_limit_by_remaining_repayment, MAX(usc_limit_by_benchmarking, usc_limit_by_aum_l6m, usc_limit_by_aum_l3m))"
+  },
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0008",
+    "output": "max_usc_limit_by_private_customer",
+    "inputs": {
+      "td_avg_l90d_t1":   {"null": "ZERO", "kind": "amount"},
+      "bond_avg_l90d_t1": {"null": "ZERO", "kind": "amount"},
+      "fund_avg_l90d_t1": {"null": "ZERO", "kind": "amount"},
+      "casa_avg_l90d_t1": {"null": "ZERO", "kind": "amount"},
+      "cdbl_avg_l90d_t1": {"null": "ZERO", "kind": "amount"}
+    },
+    "let": [["aum_3m_with_casa", "td_avg_l90d_t1 + bond_avg_l90d_t1 + fund_avg_l90d_t1 + casa_avg_l90d_t1 + cdbl_avg_l90d_t1"]],
+    "table": [
+      {"when": "aum_3m_with_casa >= 100000000000", "then": "20000000000"},
+      {"when": "aum_3m_with_casa < 100000000000", "then": "10000000000"}
+    ],
+    "default": null,
+    "test_hints": {"negative_inputs": ["casa_avg_l90d_t1"]}
+  },
+  {
+    "rule_id": "CACL_PRIV_LIMIT_R0009",
+    "output": "max_usc_limit_fn_normal",
+    "inputs": {
+      "max_usc_limit_by_private_customer": {"null": "ZERO", "kind": "amount"},
+      "available_usc_limit":               {"null": "ZERO", "kind": "amount"},
+      "min_usc_limit_by_rating":           {"null": "ZERO", "kind": "amount"}
+    },
+    "result": "MIN(max_usc_limit_by_private_customer, MAX(available_usc_limit, min_usc_limit_by_rating))",
+    "post": [
+      {"round": "floor", "unit": 1000000, "src": "Note: làm tròn xuống đến hàng triệu"},
+      {"when": "result < 1000000", "then": "0", "src": "special_rules[0]"}
+    ],
+    "notes": [
+      {"severity": "INFO", "type": "REDUNDANT",
+       "text": "After rounding down to the million, every value below 1,000,000 is already 0, so 'result < 1 million -> 0' never changes the outcome.",
+       "question": "Is the rounding meant to apply before or after this check? (Same result either way.)"}
+    ]
+  }
+]

@@ -1,0 +1,25 @@
+backlog_id: BL-USC-LIMIT-001
+title: USC limit calculation for private customers
+
+rule_sources:
+  - path: /Volumes/risk_qa/test_agent/files/rules/legacy/usc_limit_calculation.yaml
+    rule_ids: ["*"]
+    mode: base
+  # rule sửa riêng cho backlog này (nếu có):
+  # - path: /Volumes/risk_qa/test_agent/files/rules/backlogs/BL-USC-LIMIT-001_changes.yaml
+  #   rule_ids: ["*"]
+  #   mode: override
+
+feature_dictionary: /Volumes/risk_qa/test_agent/files/reference/feature.txt
+reference_spec: /Volumes/risk_qa/test_agent/files/reference/usc_limit_compiled_spec.json
+example_seeds: /Volumes/risk_qa/test_agent/files/reference/seeds_example.json
+
+# unresolved | {feature: <tên feature>} | upstream rule file thêm vào rule_sources
+external_inputs:
+  final_income: unresolved
+  total_monthly_payment: unresolved
+  pd: unresolved
+
+output:
+  catalog: risk_qa
+  schema: test_agent
