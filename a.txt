@@ -1,0 +1,14 @@
+APPROVE = ["R0001", "R0002", "R0003", "R0004", "R0005", "R0006", "R0007", "R0008", "R0009"]  # xoá rule chưa đồng ý
+
+done = tc.approve_specs(spark, manifest, pending, APPROVE)
+print("Đã duyệt:", ", ".join(done["approved"]) or "không có")
+if done["unknown"]:
+    print("Không có trong danh sách chờ duyệt:", ", ".join(done["unknown"]))
+pending = tc.pending_approval(spark, manifest, step1["rules"])
+print("Còn chờ duyệt:", ", ".join(p["rule"] for p in pending) or "không còn, chạy tiếp bước 3")
+
+
+import json
+for p in pending:
+    print("=" * 20, p["rule"])
+    print(json.dumps(json.loads(p["spec_json"]), indent=2, ensure_ascii=False))
