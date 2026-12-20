@@ -1,14 +1,51 @@
-APPROVE = ["R0001", "R0002", "R0003", "R0004", "R0005", "R0006", "R0007", "R0008", "R0009"]  # xoá rule chưa đồng ý
+echo "PY=$(command -v python3)" > ~/bin/fmt.env
+cat > ~/bin/fmt.sh <<'EOF'
+#!/bin/bash
+source ~/bin/fmt.env
+export PATH="$("$PY" -m site --user-base)/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:$PATH"
+f="$1"
+safe() {
+  if "$@" > "$f.tmp"; then mv "$f.tmp" "$f"
+  else rm -f "$f.tmp"; echo "❌ Lỗi cú pháp trong file: $f"; fi
+}
+case "$f" in
+  *.json) safe "$PY" -m json.tool --indent 2 --no-ensure-ascii "$f" ;;
+  *.yml|*.yaml) "$PY" ~/bin/fmt_yaml.py "$f" || echo "❌ Lỗi cú pháp trong file: $f" ;;
+  *.py) black -q "$f" ;;
+  *.md) mdformat "$f" ;;
+  *.html|*.htm) djlint --reformat --quiet --indent 2 "$f" >/dev/null; true ;;
+  *.xml|*.xsd|*.xsl|*.svg) export XMLLINT_INDENT="    "; safe xmllint --format "$f" ;;
+  *) echo "Chưa hỗ trợ: $f" ;;
+esac
+EOF
+chmod +x ~/bin/fmt.sh
+echo "✅ Đã sửa xong"
 
-done = tc.approve_specs(spark, manifest, pending, APPROVE)
-print("Đã duyệt:", ", ".join(done["approved"]) or "không có")
-if done["unknown"]:
-    print("Không có trong danh sách chờ duyệt:", ", ".join(done["unknown"]))
-pending = tc.pending_approval(spark, manifest, step1["rules"])
-print("Còn chờ duyệt:", ", ".join(p["rule"] for p in pending) or "không còn, chạy tiếp bước 3")
 
-
-import json
-for p in pending:
-    print("=" * 20, p["rule"])
-    print(json.dumps(json.loads(p["spec_json"]), indent=2, ensure_ascii=False))
+python3 -m pip install --user -q clang-format jsbeautifier cssbeautifier sqlparse 2>/dev/null || python3 -m pip install --user -q --break-system-packages clang-format jsbeautifier cssbeautifier sqlparse
+cat > ~/bin/fmt.sh <<'EOF'
+#!/bin/bash
+source ~/bin/fmt.env
+export PATH="$("$PY" -m site --user-base)/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:$PATH"
+f="$1"
+safe() {
+  if "$@" > "$f.tmp"; then mv "$f.tmp" "$f"
+  else rm -f "$f.tmp"; echo "❌ Lỗi cú pháp trong file: $f"; fi
+}
+CLANG_STYLE='{BasedOnStyle: Google, IndentWidth: 4, ContinuationIndentWidth: 8, ColumnLimit: 120}'
+case "$f" in
+  *.json) safe "$PY" -m json.tool --indent 2 --no-ensure-ascii "$f" ;;
+  *.yml|*.yaml) "$PY" ~/bin/fmt_yaml.py "$f" || echo "❌ Lỗi cú pháp trong file: $f" ;;
+  *.py) black -q "$f" ;;
+  *.md) mdformat "$f" ;;
+  *.html|*.htm) djlint --reformat --quiet --indent 2 "$f" >/dev/null; true ;;
+  *.xml|*.xsd|*.xsl|*.svg) export XMLLINT_INDENT="    "; safe xmllint --format "$f" ;;
+  *.java|*.c|*.h|*.cpp|*.hpp|*.cc|*.m|*.cs|*.proto) clang-format -i --style="$CLANG_STYLE" "$f" ;;
+  *.js|*.mjs|*.cjs|*.ts) js-beautify -r -s 2 "$f" >/dev/null ;;
+  *.css|*.scss|*.less) css-beautify -r -s 2 "$f" >/dev/null ;;
+  *.sql) safe sqlformat -r -k upper --indent_width 4 "$f" ;;
+  *) echo "Chưa hỗ trợ: $f" ;;
+esac
+EOF
+chmod +x ~/bin/fmt.sh
+echo "✅ Xong"
